@@ -282,7 +282,9 @@ times, all resumed in place, and restarted 6 kthreads on 2 CPUs, 21 on 4.
 
 ## MM
 
-- `switch_mm()` adds the CPU to `mm_cpumask(next)` before `kw_set_pgd()` and
+- `switch_mm()` adds the CPU to `mm_cpumask(next)` before `kw_set_pgd()` (with
+  `kw.asid=1` before it reads the mm's flush generation for `kw_switch_ctx()`:
+  kernel.md) and
   removes it from the previous mm (still referenced: lazy TLB refcount). An
   `smp_mb()` after the addition pairs with one between the flusher's PTE
   change and its read of the mask. `flush_tlb_*()` runs `kw_flush_tlb_*`
