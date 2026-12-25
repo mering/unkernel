@@ -38,8 +38,8 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/include/asm/mmu_context.h |  36 ++
  arch/wasm/include/asm/tlbflush.h    |  30 ++
  arch/wasm/kernel/kwemu_stub.c       |  60 +++
- arch/wasm/mm/tlb.c                  | 798 ++++++++++++++++++++++++++++
- 7 files changed, 1324 insertions(+)
+ arch/wasm/mm/tlb.c                  | 807 ++++++++++++++++++++++++++++
+ 7 files changed, 1333 insertions(+)
  create mode 100644 arch/wasm/include/asm/cacheflush.h
  create mode 100644 arch/wasm/include/asm/kw_emu.h
  create mode 100644 arch/wasm/include/asm/kwcpu.h
@@ -608,7 +608,7 @@ diff --git a/arch/wasm/mm/tlb.c b/arch/wasm/mm/tlb.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/mm/tlb.c
-@@ -0,0 +1,798 @@
+@@ -0,0 +1,807 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * The kwemu software CPU: one per kernel CPU. Its translation cache plays
@@ -1113,9 +1113,18 @@ new file mode 100644
 +}
 +#endif
 +
++/*
++ * Interrupts are off, also for exec's activate_mm()
++ * (ARCH_WANT_IRQS_OFF_ACTIVATE_MM): on SMP a flush of the previous mm taken
++ * once kw_switch_to() has made the new mm's slot live, but before
++ * kw_loaded_mm is updated, would be applied to that slot (kw_flush_live())
++ * and give it the previous mm's generation, so that later flushes of the
++ * new mm would skip it.
++ */
 +void switch_mm(struct mm_struct *prev, struct mm_struct *next,
 +	       struct task_struct *task)
 +{
++	WARN_ON_ONCE(!irqs_disabled());
 +#ifdef CONFIG_SMP
 +	if (next == kw_loaded_mm) {
 +		if (this_cpu_read(kw_tlb_lazy)) {
