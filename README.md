@@ -990,7 +990,7 @@ as `"max"`, `"module-not-smp"` or `"not-isolated"`.
 On a server, `worker: true` keeps the event loop free at no cost in speed,
 and `cpus: 4` gets most of what more CPUs give (about 3x on parallel work;
 8 or 16 add little, and each CPU adds to boot time and takes 9 MiB of
-guest memory). `node test/profile.ts` measures your host, and the page's
+guest memory, 24 once its code cache grew: `codeCacheMiB`). `node test/profile.ts` measures your host, and the page's
 `/profile.html` a browser.
 
 ### Boot options and helpers
@@ -1126,7 +1126,7 @@ GPL-2.0-or-later). [THIRD-PARTY.md](THIRD-PARTY.md), in the package and on
 the page at `/licenses.md`, lists what is not unkernel's, with the notices
 its licenses ask for. The distro images it downloads hold the distributions'
 packages, which keep their own licenses. The
-kernel's source is Linux 7.3.8 plus
+kernel's source is Linux 7.4 plus
 [kernel/patches/linux](kernel/patches/linux) (`arch/wasm` is based on
 linux-wasm's). Those patches and
 `kernel/tools/fake-llvm` are GPL-2.0-only, and the patches in

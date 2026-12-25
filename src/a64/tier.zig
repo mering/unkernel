@@ -290,19 +290,23 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
     defer if (jc.enabled) {
         cpu.priv.jit.run_regs = 0;
     };
+    if (jc.enabled) jit.C.fpRelevel(cpu);
     const h = &cpu.priv.hart;
     const s: c.St = .{ .r = regs, .h = h, .m = cpu };
-    const arena = cpu.opArena(Op);
+    var arena = cpu.opArena(Op);
     // JIT: pool entry of the region entered last, and whether its code left
     // through an exit (not a hand-back) towards the block looked up next.
-    var xs: u32 = 0;
+    var xs: u32 = std.math.maxInt(u32);
     var left_region = false;
     // -Dkwemu-stats: how the last compiled pass left (jit.C.countExit), and
     // from which block, for jit.C.countNext.
     var xk: u32 = 0;
     var xb: *const Block = undefined;
     while (true) {
-        if (left == 0) return stopEvent(cpu, .budget, .budget, 0);
+        if (left == 0) {
+            if (jc.enabled) jit.C.fpSample(cpu, xs);
+            return stopEvent(cpu, .budget, .budget, 0);
+        }
         const b = cpu.lookupIn(Blocks, regs.pc) catch |e| return switch (e) {
             error.Misaligned => event(cpu, .misaligned, 0, regs.pc, 0),
             error.PageFault => event(cpu, .fault, cpu.priv.fault_access, cpu.priv.fault_addr, 0),
@@ -342,7 +346,8 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
         }
         kwemu.count(cpu, "blocks", 1);
         kwemu.count(cpu, "block_insns", b.ninsn);
-        left -= b.ninsn;
+        const charged = b.ninsn;
+        left -= charged;
         var blk = b;
         var first: [*]const Op = arena + cpu.opIndex(blk.op);
         var o = first;
@@ -352,10 +357,13 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
         if (jc.enabled) {
             const go = jit.C.ready(cpu, blk);
             if (go == .again) {
-                // It compiled, and a flush came during the compile: blk may
-                // be gone. Nothing of it ran; take it back and look it up
-                // again (jitcore.zig, windowClose).
-                left += blk.ninsn;
+                // It compiled, and a flush came during the compile, or the
+                // caches grew instead (the block table and the op arena
+                // moved): blk may be gone. Nothing of it ran; take it back
+                // and look it up again (jitcore.zig, windowClose and
+                // `compile`).
+                left += charged;
+                arena = cpu.opArena(Op);
                 continue;
             }
             if (go == .compiled) {
@@ -399,7 +407,10 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
                         left += blk.ninsn - (code - jc.code_side + 1);
                     }
                     left_region = true;
-                    if (irq) |p| if (p.* != 0) return stopEvent(cpu, .interrupt, .compiled, blk.pc);
+                    if (irq) |p| if (p.* != 0) {
+                        jit.C.fpSample(cpu, xs);
+                        return stopEvent(cpu, .interrupt, .compiled, blk.pc);
+                    };
                     _ = epochCheck(cpu);
                     continue;
                 }
@@ -407,8 +418,9 @@ pub fn run(cpu: *Cpu, regs: *Regs) u32 {
                 jc.handedBack(cpu);
                 // A failed FP check is no page-window hand-back, and the
                 // reverse (both may hand op 0 back).
-                const fp_fail = jc.fpHandBack(cpu, xs);
+                const fp_fail = jc.fpHandBack(cpu, xs, blk, cpu.icount +% (start - left));
                 jc.ivHandBack(cpu, xs, blk, code, fp_fail);
+                jc.spanHandBack(cpu, xs, blk, cpu.icount +% (start - left));
                 o = first + code;
                 cap = 0;
                 if (kwemu.stats_on) {
@@ -650,7 +662,7 @@ pub fn fpForm(raw: u32) usize {
 pub fn axReset(cpu: *Cpu) void {
     if (!kwemu.stats_on) return;
     ar(cpu, Ar.nursery_resets, 1);
-    for (&cpu.priv.blocks) |*b| {
+    for (cpu.blocks()) |*b| {
         if (b.pc == std.math.maxInt(u64) or b.op == kwemu.op_gone) continue;
         const n = @as(u64, b.n) + (@as(u64, b.ninsn) + 3) / 4;
         if (b.op < cpu.priv.nursery) {
