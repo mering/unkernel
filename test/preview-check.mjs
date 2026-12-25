@@ -13,7 +13,8 @@
 //      service worker, with its root-relative stylesheet
 //   2  the page's WebSockets (root-relative, ws://localhost:<port>, the
 //      preview URL) echo through the shim, and an other host's does not
-//      take the shim's way; its POST reaches the guest without an Origin
+//      take the shim's way; its form POST reaches the guest with the
+//      guest's own Origin
 //   3  the preview URL in a tab of its own works while the page is open
 //   4  after preview.close() the iframe's reload gets the 502 page
 //
@@ -80,7 +81,16 @@ const own = new URL("ws", location.href).href.replace(/^http/, "ws");
 window.results = Promise.all([echo("/ws"), echo(local), echo(own)]);
 window.done = true;
 window.other = new WebSocket("ws://127.0.0.2:9/").constructor === WebSocket;
-window.origin_ = fetch("/origin", { method: "POST", body: "x" }).then((r) => r.text());
+// A form's navigation: Chromium shows the worker its Origin (not a subresource fetch()'s).
+window.origin_ = new Promise((resolve) => {
+	const frame = document.createElement("iframe");
+	frame.name = "post";
+	document.body.append(frame);
+	const form = Object.assign(document.createElement("form"), { method: "POST", action: "origin", target: "post" });
+	document.body.append(form);
+	frame.onload = () => { if (frame.contentWindow.location.pathname.endsWith("/origin")) resolve(frame.contentDocument.body.innerText); };
+	form.submit();
+});
 </script>`;
 
 const guest = createServer((req, res) => {
@@ -158,7 +168,8 @@ try {
 	const own = `ws://localhost:${port}${url}ws`;
 	check(JSON.stringify(results) === JSON.stringify([want("/ws"), want(`ws://localhost:${guestPort}/ws`), want(own)]), "2 WebSockets echo through the page (root-relative, localhost:<port>, the preview URL)", JSON.stringify(results));
 	check(await frame("w.other") === false, "2 another host's WebSocket is the browser's own");
-	check(await frame("w.origin_") === "none", "2 the guest's HTTP requests carry no Origin (browsers drop it from vm.fetch()'s Request)");
+	const origin = await frame("Promise.race([w.origin_, new Promise((r) => setTimeout(() => r('timeout'), 10000))])");
+	check(origin === `http://localhost:${guestPort}`, "2 a form POST reaches the guest with the guest's own Origin", origin);
 
 	const tab = await browser.newTab("tab");
 	await tab.send("Page.navigate", { url: `http://localhost:${port}${url}` });

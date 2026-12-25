@@ -159,7 +159,7 @@ test("relays a request to the guest port and back", async (t) => {
 	assert.equal(preview.scope, "/vm/");
 	assert.equal(preview.url(gport, "/a?b=1"), `/vm/${preview.id}/${gport}/a?b=1`);
 	const res = (await fetch(preview.url(gport, "/a?b=1"), { method: "POST", body: "x", headers: { origin: ORIGIN, "accept-encoding": "gzip" } }))!;
-	assert.equal(lastReq!.headers.origin, undefined, "no Origin, as in browsers");
+	assert.equal(lastReq!.headers.origin, `http://localhost:${gport}`, "the guest's own origin, not the page's");
 	assert.equal(res.status, 200);
 	assert.equal(await res.text(), "POST /a?b=1");
 	assert.equal(lastReq!.headers["accept-encoding"], "identity");

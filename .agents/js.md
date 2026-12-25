@@ -2406,13 +2406,12 @@ does the same in headless Chromium.
   relayed requests run at once per preview and the rest queue, because each
   guest connection forks a server process. Request headers lose hop-by-hop
   ones and `host`/`content-length`. `accept-encoding` is `identity`,
-  because the browser does not decode a synthesized response. No `Origin`
-  reaches the guest: browsers drop it from the `Request` that `vm.fetch()`
-  builds (`fetchOver()`), and the relay drops it too, so that every
-  `PreviewGuest` behaves the same; a server's CSRF check sees a request
-  without one. `close()` stops answering, ends the relayed responses (an error to
-  the worker) and the sockets, closes the channel and releases the page's
-  lock.
+  because the browser does not decode a synthesized response. An
+  `Origin` becomes `http://localhost:<port>`, so CSRF checks see the guest's
+  own origin; Chromium shows the worker one on a form POST's navigation, not
+  on a subresource `fetch()`. `close()` stops answering, ends the relayed
+  responses (an error to the worker) and the sockets, closes the channel and
+  releases the page's lock.
 - Response headers: the worker drops hop-by-hop headers, the guest's own
   COOP/COEP/CORP, and Set-Cookie (a synthesized response cannot set
   cookies). It adds `Cross-Origin-Embedder-Policy: require-corp` and

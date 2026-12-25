@@ -61,12 +61,8 @@ export interface GuestPreview {
 const MAX_ACTIVE = 8;
 /** Chunks sent ahead of the service worker's asking. */
 const CREDITS = 4;
-/**
- * Not passed on to the guest: hop-by-hop, what vm.fetch() sets itself, and
- * Origin, which browsers drop from vm.fetch()'s Request anyway (so the guest
- * never sees one, whatever the PreviewGuest).
- */
-const SKIP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "accept-encoding", "origin"]);
+/** Not passed on to the guest: hop-by-hop, and what vm.fetch() sets itself. */
+const SKIP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "accept-encoding"]);
 /** WebSockets open at once: each is a guest connection and often a server process. */
 const MAX_SOCKETS = 32;
 /** Messages sent ahead of the document's acks. */
@@ -202,10 +198,9 @@ export function servePreview(vm: PreviewGuest, options: PreviewOptions): GuestPr
 				if (SKIP.has(k.toLowerCase())) continue;
 				try { headers.append(k, v); } catch { /* a value Headers refuses */ }
 			}
-			// A synthesized response is not decoded by the browser. Browsers drop this from a Request (fetchOver()
-			// sends identity itself); a PreviewGuest that builds none needs it.
-			headers.set("accept-encoding", "identity");
+			headers.set("accept-encoding", "identity"); // a synthesized response is not decoded by the browser
 			const guest = `http://localhost:${r.port}`;
+			if (headers.has("origin")) headers.set("origin", guest); // as the guest's server sees itself (CSRF checks)
 			let res: Response;
 			try {
 				res = await vm.fetch(guest + r.path, { method: r.method, headers, body: r.body, redirect: "manual", signal: abort.signal });
