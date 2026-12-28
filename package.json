@@ -60,7 +60,7 @@
     "test:http": "node --test test/http.test.ts",
     "test:ws": "node --test test/ws.test.ts",
     "test:preview": "node --test test/preview.test.ts",
-    "test:jit": "node --test test/jit.test.ts",
+    "test:jit": "node --test test/jit.test.ts test/x64-tools/kwemu-jit-names.test.mjs",
     "test:host-yield": "node --test test/host-yield.test.ts",
     "test:kpatch": "node --test test/kpatch.test.ts",
     "test:worker-shared": "node --test test/worker-shared.test.ts",
