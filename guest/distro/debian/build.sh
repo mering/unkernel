@@ -9,7 +9,7 @@
 # runtime its init calls (/usr/lib/kw/: mounts, network by DHCP, welcome,
 # shutdown) come from the base's kw layer. No pre-overlay hook. The files
 # unkernel adds are in rootfs/, at their installed paths
-# (guest/lib/stage.sh: install_tree).
+# (tools/install-tree.sh).
 #
 #   /sbin/init                -> /usr/local/sbin/kw-init (bash; Debian's
 #                             /sbin is a link to /usr/sbin): the kw layer's
@@ -345,6 +345,21 @@ else
 	while read -r p; do rm -rf "${stage:?}/${p#./}"; done < "$distro_out/$gen.gone"
 	tar -xpf "$distro_out/$gen.pkgs.tar" -C "$stage" --no-same-owner
 	rm -f "$distro_out/$gen".{erofs,tar,id,uris,sums,pkgs.tar,gone}
+fi
+
+# --- fontconfig ----------------------------------------------------------------
+# Debian's libfontconfig reads all of conf.avail and then the links in conf.d
+# to the same files, in every process that loads fonts (Wine's most of all).
+# conf.d gets the files themselves and conf.avail none, as test/wine/setup.sh
+# does.
+fc="$stage/usr/share/fontconfig/conf.avail"
+if [ -d "$fc" ]; then
+	for f in "$stage"/etc/fonts/conf.d/*.conf; do
+		case $(readlink "$f") in
+		/usr/share/fontconfig/conf.avail/*) cp --remove-destination "$stage$(readlink "$f")" "$f" ;;
+		esac
+	done
+	rm -f "$fc"/*.conf
 fi
 
 # --- services ------------------------------------------------------------------

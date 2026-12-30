@@ -23,7 +23,7 @@ const builtin = @import("builtin");
 const core = @import("../cpu/core.zig");
 const c = @import("kw_h");
 
-pub const abi_version: u32 = 10;
+pub const abi_version: u32 = 11;
 /// The smallest size of `struct kw_cpu`, and the largest (`Layout`).
 pub const cpu_size: usize = 9 << 20;
 pub const cpu_size_max: usize = 24 << 20;
@@ -521,11 +521,15 @@ pub const Gx = struct {
     /// Block-table replacement: stale compiled blocks replaced in a crowded
     /// set (jitcore `crowded`).
     pub const v_stale = grow_icount + 1;
+    /// `flushAll` calls (address-space switches among them), and the data-TLB
+    /// fills each threw away, summed (a log that overflowed counts its size).
+    pub const flushes = v_stale + 1;
+    pub const flushed = flushes + 1;
     /// kw_switch_ctx calls, those that restored a context, the exec entries
     /// restored; content epochs kwemu changed (a store into code, IC IVAU, a
     /// mark evicted or stale); decodes of a pc whose set holds it with another host
     /// (`pcWays`).
-    pub const ctx_switch = v_stale + 1;
+    pub const ctx_switch = flushed + 1;
     pub const ctx_restore = ctx_switch + 1;
     pub const ctx_xrestored = ctx_restore + 1;
     pub const ctx_dropped = ctx_xrestored + 1;
@@ -804,6 +808,8 @@ pub const Cpu = extern struct {
         self.priv.high_fill = false;
         if (x64_multi_cpu) self.xsFlushAll();
         const d = &self.priv.dlog;
+        gx(self, Gx.flushes, 1);
+        gx(self, Gx.flushed, d.n);
         if (d.n <= dlog_len) {
             // Every valid data-TLB entry was logged at its fill, so clearing
             // the logged ones clears them all, and emptying the reverse-map
@@ -2261,13 +2267,14 @@ pub const Cpu = extern struct {
     }
 
     /// A64 page windows (mem.zig `fillExit`): fill the data-TLB entry of an
-    /// access of `req & 0xff` bytes at va (a store if `req & 0x100`) as the
+    /// access of `req & 0xff` bytes (0: 256) at va (a store if `req & 0x100`) as the
     /// interpreter's load or store would; nonzero if it did. 0 for a fault,
     /// a store to a page that holds decoded code (its stores stay the
     /// interpreter's, which tracks them) or an access that crosses a page
     /// end; such a straddle of readable pages counts against the windows
-    /// when a vector load is among the accesses (`req & 0x200`), whose own
-    /// check would run on through `jitLoadSplit` (`jc.ivHandBack`). Called
+    /// (`jc.ivHandBack`) with `req & 0x200`: a vector load is among the
+    /// accesses, whose own check would run on through `jitLoadSplit`, or (x86)
+    /// no access of a costly group crosses the end itself. Called
     /// through env.table (type 0); `x` is unused.
     pub fn jitWindowFill(x: u64, cpu: u64, va: u64, req: u64) callconv(.c) u64 {
         _ = x;
@@ -2281,7 +2288,7 @@ pub const Cpu = extern struct {
     }
 
     fn windowFill(self: *Cpu, va: u64, req: u64) bool {
-        if ((va & page_mask) + (req & 0xff) > page_size) {
+        if ((va & page_mask) + ((req -% 1) & 0xff) + 1 > page_size) {
             if (jc.enabled and req & 0x200 != 0) {
                 _ = self.readHost(va) catch return false;
                 _ = self.readHost((va | page_mask) +% 1) catch return false;
