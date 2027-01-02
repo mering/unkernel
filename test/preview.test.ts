@@ -34,6 +34,8 @@ let server: Server;
 let gport = 0;
 /** The guest server's last request. */
 let lastReq: IncomingMessage | null = null;
+/** The HTML that /doc answers, each part written on its own after a pause. */
+let docParts: string[] = [];
 
 before(async () => {
 	server = createServer((req, res) => {
@@ -45,6 +47,15 @@ before(async () => {
 		} else if (url.pathname.endsWith("/redirect")) {
 			res.writeHead(302, { location: String(url.searchParams.get("to")) });
 			res.end();
+		} else if (url.pathname === "/doc") {
+			res.writeHead(200, { "content-type": "text/html" });
+			void (async () => {
+				for (const part of docParts) {
+					res.write(part);
+					await new Promise((r) => setTimeout(r, 20));
+				}
+				res.end();
+			})();
 		} else if (url.pathname === "/big") {
 			const n = Number(url.searchParams.get("n"));
 			res.writeHead(200, { "content-type": "application/octet-stream" });
@@ -190,6 +201,31 @@ test("puts the WebSocket shim into documents only, with the guest's CSP nonce", 
 	assert.equal(await nav.text(), `<!DOCTYPE html><script src="/preview-sw.js?unkernel-ws=${preview.id}/${gport}" nonce="abc123"></script>\n<title>t</title>hi`);
 	const data = (await fetch(preview.url(gport, "/page.html")))!;
 	assert.equal(await data.text(), "<!DOCTYPE html>\n<title>t</title>hi");
+});
+
+test("puts the shim after a doctype past whitespace, comments and a BOM, also across chunks", async (t) => {
+	const { fetch, preview } = serve(t);
+	const tag = `<script src="/preview-sw.js?unkernel-ws=${preview.id}/${gport}"></script>`;
+	const shimmed = async (...parts: string[]) => {
+		docParts = parts;
+		const res = (await fetch(preview.url(gport, "/doc"), { mode: "navigate", destination: "iframe" }))!;
+		return Buffer.from(await res.arrayBuffer()).toString(); // keeps the BOM, which text() drops
+	};
+	const bom = "\uFEFF";
+	assert.equal(await shimmed("<!doctype html><p>x"), `<!doctype html>${tag}<p>x`);
+	assert.equal(await shimmed(" \n<!-- a -- b --><!---->\n<!DOCTYPE html>x"), ` \n<!-- a -- b --><!---->\n<!DOCTYPE html>${tag}x`);
+	assert.equal(await shimmed(`${bom}<!doctype html>x`), `${bom}<!doctype html>${tag}x`);
+	assert.equal(await shimmed(`${bom}<p>x`), `${bom}${tag}<p>x`);
+	assert.equal(await shimmed("<html><p>x"), `${tag}<html><p>x`);
+	assert.equal(await shimmed("<!DOC", "TYPE html>x"), `<!DOCTYPE html>${tag}x`);
+	assert.equal(await shimmed("<!-- a", " -->", "<!doctype html>x"), `<!-- a --><!doctype html>${tag}x`);
+	assert.equal(await shimmed("<!-- never closed"), `${tag}<!-- never closed`);
+	// Only the first 1 KiB is sniffed.
+	const pad = " ".repeat(1024);
+	assert.equal(await shimmed(`${pad}<!doctype html>x`), `${tag}${pad}<!doctype html>x`);
+	// 1 KiB of comments without a doctype must fail in linear time, or the worker stalls (#353).
+	const comments = "<!--" + "--><!--".repeat(146);
+	assert.equal(await shimmed(comments), `${tag}${comments}`);
 });
 
 test("serves the shim, and refuses a malformed one", async (t) => {
