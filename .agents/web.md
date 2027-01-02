@@ -49,7 +49,7 @@ their top):
   each only after the user confirms), `serial.ts` (Web Serial devices on the
   guest's `/dev/ttyACM0..3`), `bluetooth.ts` (the adapter behind the guest's
   hci0: Web Bluetooth's devices through an emulated LE controller), `wayland.ts` and `wayland/` (the guest's Wayland apps: wland
-  on vsock and kwshm), `sw.ts` (the service worker's update check and the legacy scope), `profile.ts` (`/profile.html`).
+  on vsock and kwshm), `sw.ts` (the service worker's legacy scope), `profile.ts` (`/profile.html`).
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
   own look (`unkernel`), `gnome/` and `kde/`, each a stylesheet under
   `:root[data-desktop="<id>"]` and React parts that take the place of the
@@ -2487,9 +2487,9 @@ fails.
   look for a new one, and loads of `/` are outside the scope, so the
   browser's own check on navigation never runs. `servePreview()` calls
   `registration.update()` once per load, before the Browser loads a
-  preview, and `sw.ts` `watchUpdates()` again when the tab is shown after
-  an hour. `/vm-sw.js` and `/preview-sw.js` are `no-cache`, and the worker
-  is registered with `updateViaCache: "none"`. A new script activates at
+  preview, and again when the tab is shown after an hour. `/vm-sw.js`
+  and `/preview-sw.js` are `no-cache`, and the worker is registered with
+  `updateViaCache: "none"`. A new script activates at
   once (`skipWaiting`, `clients.claim`), so the relay's messages must stay
   compatible.
 - Legacy scope `/`: earlier builds registered the same script at `/` and

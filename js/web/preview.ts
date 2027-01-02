@@ -69,6 +69,8 @@ const MAX_SOCKETS = 32;
 const WS_CREDITS = 16;
 /** The guest's server must finish the handshake within this. */
 const HANDSHAKE_MS = 30_000;
+/** The tab came back after this long: look for a new service worker script again. */
+const RECHECK_MS = 3600_000;
 
 interface RelayRequest {
 	t: "kw-vm-fetch";
@@ -316,6 +318,18 @@ export function servePreview(vm: PreviewGuest, options: PreviewOptions): GuestPr
 	registered.catch(() => {}); // reported by ready()
 	const onExit = () => { running = false; endSockets(); };
 	vm.exited?.then(onExit, onExit);
+	// Loads of this page are outside the scope, so the browser's own update check on navigation never
+	// runs: look again whenever the tab is shown an hour after the last look.
+	let checkedAt = Date.now();
+	const onVisible = () => {
+		if (document.visibilityState !== "visible" || Date.now() - checkedAt < RECHECK_MS) return;
+		checkedAt = Date.now();
+		sw.getRegistration(location.origin + scope).then((r) => {
+			if (!r || new URL(r.scope).pathname !== scope) console.warn(`servePreview: no service worker registered at ${scope} to update`);
+			else return r.update().catch(() => {}); // offline: the active one stays
+		}).catch(() => {});
+	};
+	registered.then(() => { if (!closed) globalThis.document?.addEventListener("visibilitychange", onVisible); }, () => {});
 
 	return {
 		id,
@@ -327,6 +341,7 @@ export function servePreview(vm: PreviewGuest, options: PreviewOptions): GuestPr
 			closed = true;
 			running = false;
 			sw.removeEventListener("message", onRelay);
+			globalThis.document?.removeEventListener("visibilitychange", onVisible);
 			for (const stopRelay of [...relays]) stopRelay();
 			endSockets();
 			// After the sockets' ws-closed went out: a released lock tells the documents too, as a failure.

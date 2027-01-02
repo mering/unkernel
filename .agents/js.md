@@ -2732,7 +2732,9 @@ does the same in headless Chromium.
   accept, it answers 504. `<scope><id>/<port>` without the slash gets a 308
   to the slash.
 - Page side: `servePreview()` registers the worker, looks for a new script
-  (`update()`, so that no older worker answers a preview) and resolves
+  (`update()`, so that no older worker answers a preview; again when the
+  tab is shown an hour after the last look, since loads of the page are
+  outside the scope and the browser's own check never runs) and resolves
   `ready()` once a worker of that script is active (not
   `navigator.serviceWorker.ready`, which never resolves: the scope does not
   control the page). Requests go to

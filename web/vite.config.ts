@@ -307,7 +307,7 @@ export default defineConfig({
 						"cross-origin-embedder-policy": "require-corp",
 					},
 				},
-				// Checked for updates on every load (servePreview()) and hourly (src/sw.ts); not cached by the CDN.
+				// Checked for updates on every load and hourly (servePreview()); not cached by the CDN.
 				"/vm-sw.js": { headers: { "cache-control": "no-cache" } },
 				// The SDK's preview worker, which vm-sw.js imports: in step with it.
 				"/preview-sw.js": { headers: { "cache-control": "no-cache" } },

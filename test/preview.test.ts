@@ -99,13 +99,16 @@ interface FetchOptions { mode?: string; destination?: string; clientId?: string;
  */
 function harness(scope = "/vm/") {
 	const registered: Array<[string, string]> = [];
+	let updates = 0;
 	const container = new EventTarget() as EventTarget & Record<string, unknown>;
 	container.startMessages = () => {};
 	// An active worker of the registered script.
-	container.register = async (url: URL, opts: RegistrationOptions) => (registered.push([String(url), String(opts.scope)]), {
+	let registration: object | undefined;
+	container.register = async (url: URL, opts: RegistrationOptions) => (registered.push([String(url), String(opts.scope)]), registration = {
 		active: { state: "activated", scriptURL: String(url), addEventListener() {}, removeEventListener() {} },
-		installing: null, waiting: null, update: async () => {},
+		installing: null, waiting: null, scope: String(opts.scope), update: async () => { updates++; },
 	});
+	container.getRegistration = async () => registration;
 	Object.defineProperty(globalThis, "navigator", { value: { serviceWorker: container, locks: realNavigator.locks }, configurable: true, writable: true });
 	(globalThis as { location?: unknown }).location = new URL(`${ORIGIN}/`);
 
@@ -141,7 +144,7 @@ function harness(scope = "/vm/") {
 			return answer;
 		};
 	};
-	return { fetch: worker(scope), worker, clients, network, registered };
+	return { fetch: worker(scope), worker, clients, network, registered, updates: () => updates };
 }
 
 /** A preview of this process's server, ended after the test. */
@@ -307,6 +310,37 @@ test("the shim's sockets fail without a server, and end when the preview closes"
 	const c2 = await event(ws, "close") as CloseEvent;
 	assert.equal(c2.code, 1006);
 	assert.equal(c2.wasClean, false);
+});
+
+test("looks for a new service worker when the tab is shown an hour after the last look, until close()", async (t) => {
+	const g = globalThis as Record<string, unknown>;
+	const saved = g.document;
+	const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+	g.document = doc;
+	t.after(() => { g.document = saved; });
+	t.mock.timers.enable({ apis: ["Date"] });
+	const { preview, updates } = serve(t);
+	await preview.ready();
+	const shown = async () => {
+		doc.dispatchEvent(new Event("visibilitychange"));
+		await new Promise((r) => setImmediate(r));
+	};
+	const atLoad = updates();
+	await shown();
+	assert.equal(updates(), atLoad, "not within the hour");
+	t.mock.timers.tick(3600_000);
+	doc.visibilityState = "hidden";
+	await shown();
+	assert.equal(updates(), atLoad, "not when hidden");
+	doc.visibilityState = "visible";
+	await shown();
+	assert.equal(updates(), atLoad + 1);
+	await shown();
+	assert.equal(updates(), atLoad + 1, "an hour from this look");
+	preview.close();
+	t.mock.timers.tick(3600_000);
+	await shown();
+	assert.equal(updates(), atLoad + 1, "not after close()");
 });
 
 test("previewEscape() finds the way back under the prefix", () => {

@@ -22,7 +22,6 @@ import { Browser } from "./components/Preview.tsx";
 import { hideDisplay } from "./display.ts";
 import { previewBlocker, previewEscape as escapeFrom, servePreview, type GuestPreview, type PreviewGuest } from "./sdk.ts";
 import { createStore } from "./store.ts";
-import { watchUpdates } from "./sw.ts";
 import { store } from "./prefs.ts";
 import { wm, wm$, type WindowSpec } from "./wm.ts";
 
@@ -48,8 +47,7 @@ export const previewUrl = (port: number, path = "/"): string => preview ? previe
 export function attachPreview(vm: PreviewGuest): void {
 	if (preview || !previewSupported()) return;
 	preview = servePreview(vm, { serviceWorker: SW_URL, scope: SCOPE });
-	const scope = preview.scope;
-	preview.ready().then(() => watchUpdates(scope), (e: Error) => console.warn(`[preview] the service worker failed: ${e.message}`));
+	preview.ready().catch((e: Error) => console.warn(`[preview] the service worker failed: ${e.message}`));
 	attached();
 }
 
