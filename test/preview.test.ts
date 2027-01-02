@@ -35,7 +35,7 @@ let gport = 0;
 /** The guest server's last request. */
 let lastReq: IncomingMessage | null = null;
 /** The HTML that /doc answers, each part written on its own after a pause. */
-let docParts: string[] = [];
+let docParts: Array<string | Buffer> = [];
 
 before(async () => {
 	server = createServer((req, res) => {
@@ -206,7 +206,7 @@ test("puts the WebSocket shim into documents only, with the guest's CSP nonce", 
 test("puts the shim after a doctype past whitespace, comments and a BOM, also across chunks", async (t) => {
 	const { fetch, preview } = serve(t);
 	const tag = `<script src="/preview-sw.js?unkernel-ws=${preview.id}/${gport}"></script>`;
-	const shimmed = async (...parts: string[]) => {
+	const shimmed = async (...parts: Array<string | Buffer>) => {
 		docParts = parts;
 		const res = (await fetch(preview.url(gport, "/doc"), { mode: "navigate", destination: "iframe" }))!;
 		return Buffer.from(await res.arrayBuffer()).toString(); // keeps the BOM, which text() drops
@@ -220,6 +220,9 @@ test("puts the shim after a doctype past whitespace, comments and a BOM, also ac
 	assert.equal(await shimmed("<!DOC", "TYPE html>x"), `<!DOCTYPE html>${tag}x`);
 	assert.equal(await shimmed("<!-- a", " -->", "<!doctype html>x"), `<!-- a --><!doctype html>${tag}x`);
 	assert.equal(await shimmed("<!-- never closed"), `${tag}<!-- never closed`);
+	assert.equal(await shimmed("<!-", "- a --><!doctype html>x"), `<!-- a --><!doctype html>${tag}x`);
+	assert.equal(await shimmed("<!doctype html", ">x"), `<!doctype html>${tag}x`);
+	assert.equal(await shimmed(Buffer.from([0xef]), Buffer.from([0xbb, 0xbf]), "<!doctype html>x"), `${bom}<!doctype html>${tag}x`);
 	// Only the first 1 KiB is sniffed.
 	const pad = " ".repeat(1024);
 	assert.equal(await shimmed(`${pad}<!doctype html>x`), `${tag}${pad}<!doctype html>x`);
